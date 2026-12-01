@@ -1,0 +1,12 @@
+{
+    "geode": "6.0.0",
+    "gd": {
+        "win": "2.2091",
+        "android": "2.2091"
+    },
+    "version": "v1.0.0",
+    "id": "com.example.gdmodmenu",
+    "name": "GD Mod Menu",
+    "developer": "Developer",
+    "description": "Unified F2/Touch menu for GD 2.2091 (Geode v6) with TPS Bypass, Frame Stepper, Position Macro, Copy Pos, and FFmpeg MP4 Render."
+}
