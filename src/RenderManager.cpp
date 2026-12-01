@@ -98,19 +98,23 @@ bool RenderManager::startRender(const std::filesystem::path& outputPath) {
 
     applyQualityPreset();
     m_encodedFrames = 0;
+
+    const int w = m_preset.width > 0 ? m_preset.width : 1920;
+    const int h = m_preset.height > 0 ? m_preset.height : 1080;
+    const int fps = m_preset.fps > 0 ? m_preset.fps : 60;
+
     const size_t expectedBytes =
-        static_cast<size_t>(m_preset.width) *
-        static_cast<size_t>(m_preset.height) * 4u;
+        static_cast<size_t>(w) *
+        static_cast<size_t>(h) * 4u;
     m_frameBuffer.assign(expectedBytes, 0);
     m_rendering = true;
 
     log::info(
-        "Render started -> {} ({}x{} @ {} FPS, {} kbps)",
+        "Render started -> {} ({}x{} @ {} FPS)",
         m_outputPath.string(),
-        m_preset.width,
-        m_preset.height,
-        m_preset.fps,
-        m_preset.bitrateKbps
+        w,
+        h,
+        fps
     );
     return true;
 }
@@ -133,9 +137,11 @@ void RenderManager::captureCurrentFrameIfRendering() {
     }
 
     if (m_frameBuffer.empty()) {
+        const int w = m_preset.width > 0 ? m_preset.width : 1920;
+        const int h = m_preset.height > 0 ? m_preset.height : 1080;
         const size_t expectedBytes =
-            static_cast<size_t>(m_preset.width) *
-            static_cast<size_t>(m_preset.height) * 4u;
+            static_cast<size_t>(w) *
+            static_cast<size_t>(h) * 4u;
         m_frameBuffer.assign(expectedBytes, 0);
     }
 
@@ -149,15 +155,18 @@ bool RenderManager::stopRender() {
 
     m_rendering = false;
 
+    const int w = m_preset.width > 0 ? m_preset.width : 1920;
+    const int h = m_preset.height > 0 ? m_preset.height : 1080;
+    const int fps = m_preset.fps > 0 ? m_preset.fps : 60;
+
     std::filesystem::path infoPath = m_outputPath;
     infoPath += ".render_info.txt";
 
     std::ofstream out(infoPath, std::ios::out | std::ios::trunc);
     if (out.is_open()) {
         out << "Output: " << m_outputPath.string() << "\n"
-            << "Preset: " << m_preset.label << " (" << m_preset.width << "x" << m_preset.height << ")\n"
-            << "FPS: " << m_preset.fps << "\n"
-            << "Bitrate (kbps): " << m_preset.bitrateKbps << "\n"
+            << "Resolution: " << w << "x" << h << "\n"
+            << "FPS: " << fps << "\n"
             << "Frames: " << m_encodedFrames << "\n";
     }
 
