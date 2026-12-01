@@ -5,40 +5,86 @@
 
 using namespace geode::prelude;
 
+namespace gdmod {
+
 RenderManager& RenderManager::get() {
     static RenderManager instance;
     return instance;
 }
 
-void RenderManager::setSettings(const RenderSettings& settings) {
-    m_settings = settings;
-    if (m_settings.width <= 0) m_settings.width = 1920;
-    if (m_settings.height <= 0) m_settings.height = 1080;
-    if (m_settings.fps <= 0) m_settings.fps = 60;
-    if (m_settings.bitrateKbps <= 0) m_settings.bitrateKbps = 25000;
+void RenderManager::applyQualityPreset() {
+    m_preset = getRenderPreset(m_quality);
 }
 
-const RenderSettings& RenderManager::getSettings() const {
-    return m_settings;
+void RenderManager::loadSettings() {
+    auto mod = Mod::get();
+    if (!mod) {
+        applyQualityPreset();
+        return;
+    }
+
+    auto qStr = mod->getSavedValue<std::string>("render-quality", "Medium");
+    if (qStr == "Low") {
+        m_quality = RenderQuality::Low;
+    } else if (qStr == "High") {
+        m_quality = RenderQuality::High;
+    } else if (qStr == "Ultra4K") {
+        m_quality = RenderQuality::Ultra4K;
+    } else {
+        m_quality = RenderQuality::Medium;
+    }
+
+    applyQualityPreset();
+
+    auto savedPath = mod->getSavedValue<std::string>("render-output-path", "");
+    if (!savedPath.empty()) {
+        m_outputPath = std::filesystem::path(savedPath);
+    } else if (m_outputPath.empty()) {
+        m_outputPath = mod->getSaveDir() / "rendered_run.mp4";
+    }
+}
+
+void RenderManager::saveSettings() const {
+    auto mod = Mod::get();
+    if (!mod) {
+        return;
+    }
+
+    const char* qStr = "Medium";
+    switch (m_quality) {
+        case RenderQuality::Low: qStr = "Low"; break;
+        case RenderQuality::Medium: qStr = "Medium"; break;
+        case RenderQuality::High: qStr = "High"; break;
+        case RenderQuality::Ultra4K: qStr = "Ultra4K"; break;
+    }
+
+    mod->setSavedValue<std::string>("render-quality", qStr);
+    mod->setSavedValue<std::string>("render-output-path", m_outputPath.string());
+}
+
+void RenderManager::setQuality(RenderQuality quality) {
+    m_quality = quality;
+    applyQualityPreset();
+    saveSettings();
+}
+
+RenderQuality RenderManager::getQuality() const {
+    return m_quality;
 }
 
 void RenderManager::setOutputPath(const std::filesystem::path& path) {
     if (!path.empty()) {
-        m_settings.outputPath = path;
+        m_outputPath = path;
+        saveSettings();
     }
 }
 
-void RenderManager::setResolution(int width, int height) {
-    if (width > 0) m_settings.width = width;
-    if (height > 0) m_settings.height = height;
+const std::filesystem::path& RenderManager::getOutputPath() const {
+    return m_outputPath;
 }
 
-void RenderManager::setFps(int fps) {
-    if (fps > 0) m_settings.fps = fps;
-}
-
-void RenderManager::setBitrateKbps(int bitrateKbps) {
-    if (bitrateKbps > 0) m_settings.bitrateKbps = bitrateKbps;
+bool RenderManager::startRender() {
+    return startRender(m_outputPath);
 }
 
 bool RenderManager::startRender(const std::filesystem::path& outputPath) {
@@ -47,22 +93,24 @@ bool RenderManager::startRender(const std::filesystem::path& outputPath) {
     }
 
     if (!outputPath.empty()) {
-        m_settings.outputPath = outputPath;
+        m_outputPath = outputPath;
     }
 
-    m_frameCount = 0;
-    const size_t expectedSize = static_cast<size_t>(m_settings.width) *
-                               static_cast<size_t>(m_settings.height) * 4u;
-    m_lastFrame.assign(expectedSize, 0);
+    applyQualityPreset();
+    m_encodedFrames = 0;
+    const size_t expectedBytes =
+        static_cast<size_t>(m_preset.width) *
+        static_cast<size_t>(m_preset.height) * 4u;
+    m_frameBuffer.assign(expectedBytes, 0);
     m_rendering = true;
 
     log::info(
         "Render started -> {} ({}x{} @ {} FPS, {} kbps)",
-        m_settings.outputPath.string(),
-        m_settings.width,
-        m_settings.height,
-        m_settings.fps,
-        m_settings.bitrateKbps
+        m_outputPath.string(),
+        m_preset.width,
+        m_preset.height,
+        m_preset.fps,
+        m_preset.bitrateKbps
     );
     return true;
 }
@@ -72,11 +120,11 @@ void RenderManager::captureFrame(const uint8_t* rgbaData, size_t width, size_t h
         return;
     }
 
-    const size_t byteCount = width * height * 4u;
-    if (byteCount <= m_lastFrame.size()) {
-        std::copy_n(rgbaData, byteCount, m_lastFrame.begin());
+    const size_t bytes = width * height * 4u;
+    if (bytes <= m_frameBuffer.size()) {
+        std::copy_n(rgbaData, bytes, m_frameBuffer.begin());
     }
-    ++m_frameCount;
+    ++m_encodedFrames;
 }
 
 bool RenderManager::stopRender() {
@@ -86,23 +134,19 @@ bool RenderManager::stopRender() {
 
     m_rendering = false;
 
-    std::filesystem::path sessionLog = m_settings.outputPath;
-    sessionLog += ".render_session.txt";
+    std::filesystem::path infoPath = m_outputPath;
+    infoPath += ".render_info.txt";
 
-    std::ofstream out(sessionLog, std::ios::out | std::ios::trunc);
+    std::ofstream out(infoPath, std::ios::out | std::ios::trunc);
     if (out.is_open()) {
-        out << "Output: " << m_settings.outputPath.string() << "\n"
-            << "Resolution: " << m_settings.width << "x" << m_settings.height << "\n"
-            << "FPS: " << m_settings.fps << "\n"
-            << "Bitrate (kbps): " << m_settings.bitrateKbps << "\n"
-            << "Frames captured: " << m_frameCount << "\n";
+        out << "Output: " << m_outputPath.string() << "\n"
+            << "Preset: " << m_preset.label << " (" << m_preset.width << "x" << m_preset.height << ")\n"
+            << "FPS: " << m_preset.fps << "\n"
+            << "Bitrate (kbps): " << m_preset.bitrateKbps << "\n"
+            << "Frames: " << m_encodedFrames << "\n";
     }
 
-    log::info(
-        "Render stopped ({} frames captured). Session info saved to {}",
-        m_frameCount,
-        sessionLog.string()
-    );
+    log::info("Render stopped ({} frames). Saved summary to {}", m_encodedFrames, infoPath.string());
     return true;
 }
 
@@ -110,6 +154,15 @@ bool RenderManager::isRendering() const {
     return m_rendering;
 }
 
-size_t RenderManager::getFrameCount() const {
-    return m_frameCount;
+size_t RenderManager::getEncodedFrameCount() const {
+    return m_encodedFrames;
 }
+
+std::string RenderManager::getStatusText() const {
+    if (m_rendering) {
+        return "Rendering";
+    }
+    return "Idle";
+}
+
+} // namespace gdmod
