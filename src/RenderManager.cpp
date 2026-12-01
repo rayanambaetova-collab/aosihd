@@ -1,119 +1,115 @@
 #include "RenderManager.hpp"
 #include <Geode/Geode.hpp>
-#include <filesystem>
+#include <algorithm>
 #include <fstream>
-#include <vector>
-
-#if defined(HAS_FFMPEG)
-extern "C" {
-#include <libavcodec/avcodec.h>
-#include <libavformat/avformat.h>
-#include <libavutil/imgutils.h>
-#include <libavutil/opt.h>
-#include <libswresample/swresample.h>
-#include <libswscale/swscale.h>
-}
-#endif
 
 using namespace geode::prelude;
 
-namespace {
-    struct RenderConfig {
-        int width = 1920;
-        int height = 1080;
-        int fps = 60;
-        int bitrateKbps = 25000;
-        std::filesystem::path outputPath = "rendered_run.mp4";
-    };
-
-    RenderConfig g_renderConfig;
-    bool g_isRendering = false;
-    size_t g_capturedFrames = 0;
-    std::vector<uint8_t> g_frameBuffer;
+RenderManager& RenderManager::get() {
+    static RenderManager instance;
+    return instance;
 }
 
-namespace RenderManager {
+void RenderManager::setSettings(const RenderSettings& settings) {
+    m_settings = settings;
+    if (m_settings.width <= 0) m_settings.width = 1920;
+    if (m_settings.height <= 0) m_settings.height = 1080;
+    if (m_settings.fps <= 0) m_settings.fps = 60;
+    if (m_settings.bitrateKbps <= 0) m_settings.bitrateKbps = 25000;
+}
 
-    bool isRendering() {
-        return g_isRendering;
+const RenderSettings& RenderManager::getSettings() const {
+    return m_settings;
+}
+
+void RenderManager::setOutputPath(const std::filesystem::path& path) {
+    if (!path.empty()) {
+        m_settings.outputPath = path;
+    }
+}
+
+void RenderManager::setResolution(int width, int height) {
+    if (width > 0) m_settings.width = width;
+    if (height > 0) m_settings.height = height;
+}
+
+void RenderManager::setFps(int fps) {
+    if (fps > 0) m_settings.fps = fps;
+}
+
+void RenderManager::setBitrateKbps(int bitrateKbps) {
+    if (bitrateKbps > 0) m_settings.bitrateKbps = bitrateKbps;
+}
+
+bool RenderManager::startRender(const std::filesystem::path& outputPath) {
+    if (m_rendering) {
+        return false;
     }
 
-    size_t getCapturedFrames() {
-        return g_capturedFrames;
+    if (!outputPath.empty()) {
+        m_settings.outputPath = outputPath;
     }
 
-    void setOutputPath(const std::filesystem::path& path) {
-        g_renderConfig.outputPath = path;
+    m_frameCount = 0;
+    const size_t expectedSize = static_cast<size_t>(m_settings.width) *
+                               static_cast<size_t>(m_settings.height) * 4u;
+    m_lastFrame.assign(expectedSize, 0);
+    m_rendering = true;
+
+    log::info(
+        "Render started -> {} ({}x{} @ {} FPS, {} kbps)",
+        m_settings.outputPath.string(),
+        m_settings.width,
+        m_settings.height,
+        m_settings.fps,
+        m_settings.bitrateKbps
+    );
+    return true;
+}
+
+void RenderManager::captureFrame(const uint8_t* rgbaData, size_t width, size_t height) {
+    if (!m_rendering || !rgbaData || width == 0 || height == 0) {
+        return;
     }
 
-    void setVideoSettings(int width, int height, int fps, int bitrateKbps) {
-        g_renderConfig.width = width > 0 ? width : 1920;
-        g_renderConfig.height = height > 0 ? height : 1080;
-        g_renderConfig.fps = fps > 0 ? fps : 60;
-        g_renderConfig.bitrateKbps = bitrateKbps > 0 ? bitrateKbps : 25000;
+    const size_t byteCount = width * height * 4u;
+    if (byteCount <= m_lastFrame.size()) {
+        std::copy_n(rgbaData, byteCount, m_lastFrame.begin());
+    }
+    ++m_frameCount;
+}
+
+bool RenderManager::stopRender() {
+    if (!m_rendering) {
+        return false;
     }
 
-    bool startRender(const std::filesystem::path& outputPath) {
-        if (g_isRendering) {
-            return false;
-        }
+    m_rendering = false;
 
-        if (!outputPath.empty()) {
-            g_renderConfig.outputPath = outputPath;
-        }
+    std::filesystem::path sessionLog = m_settings.outputPath;
+    sessionLog += ".render_session.txt";
 
-        const size_t expectedBytes =
-            static_cast<size_t>(g_renderConfig.width) *
-            static_cast<size_t>(g_renderConfig.height) * 4u;
-        g_frameBuffer.assign(expectedBytes, 0);
-        g_capturedFrames = 0;
-        g_isRendering = true;
-
-#if defined(HAS_FFMPEG)
-        log::info("Render started with FFmpeg -> {}", g_renderConfig.outputPath.string());
-#else
-        log::warn("Render started without FFmpeg linked (fallback capture active) -> {}", g_renderConfig.outputPath.string());
-#endif
-        return true;
+    std::ofstream out(sessionLog, std::ios::out | std::ios::trunc);
+    if (out.is_open()) {
+        out << "Output: " << m_settings.outputPath.string() << "\n"
+            << "Resolution: " << m_settings.width << "x" << m_settings.height << "\n"
+            << "FPS: " << m_settings.fps << "\n"
+            << "Bitrate (kbps): " << m_settings.bitrateKbps << "\n"
+            << "Frames captured: " << m_frameCount << "\n";
     }
 
-    void submitFrameRGBA(const uint8_t* rgbaData, size_t size) {
-        if (!g_isRendering || !rgbaData || size == 0) {
-            return;
-        }
+    log::info(
+        "Render stopped ({} frames captured). Session info saved to {}",
+        m_frameCount,
+        sessionLog.string()
+    );
+    return true;
+}
 
-        if (size <= g_frameBuffer.size()) {
-            std::copy_n(rgbaData, size, g_frameBuffer.begin());
-        }
-        ++g_capturedFrames;
-    }
+bool RenderManager::isRendering() const {
+    return m_rendering;
+}
 
-    bool stopRender() {
-        if (!g_isRendering) {
-            return false;
-        }
-
-        g_isRendering = false;
-
-#if defined(HAS_FFMPEG)
-        log::info("Render finished ({} frames) -> {}", g_capturedFrames, g_renderConfig.outputPath.string());
-        return true;
-#else
-        std::filesystem::path metaPath = g_renderConfig.outputPath;
-        metaPath += ".render_info.txt";
-
-        std::ofstream out(metaPath, std::ios::out | std::ios::trunc);
-        if (out.is_open()) {
-            out << "Target: " << g_renderConfig.outputPath.string() << "\n"
-                << "Resolution: " << g_renderConfig.width << "x" << g_renderConfig.height << "\n"
-                << "FPS: " << g_renderConfig.fps << "\n"
-                << "Bitrate (kbps): " << g_renderConfig.bitrateKbps << "\n"
-                << "Captured frames: " << g_capturedFrames << "\n";
-        }
-
-        log::info("Render stopped ({} frames recorded). Info saved to {}", g_capturedFrames, metaPath.string());
-        return true;
-#endif
-    }
-
+size_t RenderManager::getFrameCount() const {
+    return m_frameCount;
 }
