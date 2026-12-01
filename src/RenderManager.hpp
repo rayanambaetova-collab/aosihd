@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Types.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -7,36 +8,6 @@
 #include <vector>
 
 namespace gdmod {
-
-enum class RenderQuality {
-    Low,
-    Medium,
-    High,
-    Ultra4K
-};
-
-struct RenderPreset {
-    int width = 1920;
-    int height = 1080;
-    int fps = 60;
-    int bitrateKbps = 25000;
-    const char* label = "1080p60";
-};
-
-inline RenderPreset getRenderPreset(RenderQuality quality) {
-    switch (quality) {
-        case RenderQuality::Low:
-            return { 1280, 720, 60, 12000, "720p60" };
-        case RenderQuality::Medium:
-            return { 1920, 1080, 60, 25000, "1080p60" };
-        case RenderQuality::High:
-            return { 2560, 1440, 60, 45000, "1440p60" };
-        case RenderQuality::Ultra4K:
-            return { 3840, 2160, 60, 80000, "4K60" };
-        default:
-            return { 1920, 1080, 60, 25000, "1080p60" };
-    }
-}
 
 class RenderManager {
 public:
@@ -54,6 +25,7 @@ public:
     bool startRender();
     bool startRender(const std::filesystem::path& outputPath);
     void captureFrame(const uint8_t* rgbaData, size_t width, size_t height);
+    void captureCurrentFrameIfRendering();
     bool stopRender();
 
     bool isRendering() const;
