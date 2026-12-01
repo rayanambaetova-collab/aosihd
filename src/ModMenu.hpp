@@ -27,7 +27,7 @@ protected:
     void onExit() override;
 
 private:
-    void rebuildContent();
+    void rebuildContent() override;
     void buildMainMacroTab(cocos2d::CCLayer* container, const cocos2d::CCSize& size);
     void buildPhysicsTpsTab(cocos2d::CCLayer* container, const cocos2d::CCSize& size);
     void buildRenderTab(cocos2d::CCLayer* container, const cocos2d::CCSize& size);
