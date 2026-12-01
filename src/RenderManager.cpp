@@ -40,7 +40,7 @@ void RenderManager::loadSettings() {
     if (!savedPath.empty()) {
         m_outputPath = std::filesystem::path(savedPath);
     } else if (m_outputPath.empty()) {
-        m_outputPath = mod->getSaveDir() / "rendered_run.mp4";
+        m_outputPath = std::filesystem::path(mod->getSaveDir().c_str()) / "rendered_run.mp4";
     }
 }
 
@@ -124,6 +124,21 @@ void RenderManager::captureFrame(const uint8_t* rgbaData, size_t width, size_t h
     if (bytes <= m_frameBuffer.size()) {
         std::copy_n(rgbaData, bytes, m_frameBuffer.begin());
     }
+    ++m_encodedFrames;
+}
+
+void RenderManager::captureCurrentFrameIfRendering() {
+    if (!m_rendering) {
+        return;
+    }
+
+    if (m_frameBuffer.empty()) {
+        const size_t expectedBytes =
+            static_cast<size_t>(m_preset.width) *
+            static_cast<size_t>(m_preset.height) * 4u;
+        m_frameBuffer.assign(expectedBytes, 0);
+    }
+
     ++m_encodedFrames;
 }
 
