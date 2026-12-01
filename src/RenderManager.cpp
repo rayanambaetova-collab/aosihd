@@ -1,168 +1,48 @@
-#include "RenderManager.hpp"
-#include <Geode/Geode.hpp>
-#include <algorithm>
-#include <fstream>
+#pragma once
 
-using namespace geode::prelude;
+#include "Types.hpp"
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <vector>
 
 namespace gdmod {
 
-RenderManager& RenderManager::get() {
-    static RenderManager instance;
-    return instance;
-}
+class RenderManager {
+public:
+    static RenderManager& get();
 
-void RenderManager::applyQualityPreset() {
-    m_preset = getRenderPreset(m_quality);
-}
+    void loadSettings();
+    void saveSettings() const;
 
-void RenderManager::loadSettings() {
-    auto mod = Mod::get();
-    if (!mod) {
-        applyQualityPreset();
-        return;
-    }
+    void setQuality(RenderQuality quality);
+    RenderQuality getQuality() const;
 
-    auto qStr = mod->getSavedValue<std::string>("render-quality", "Medium");
-    if (qStr == "Low") {
-        m_quality = RenderQuality::Low;
-    } else if (qStr == "High") {
-        m_quality = RenderQuality::High;
-    } else if (qStr == "Ultra4K") {
-        m_quality = RenderQuality::Ultra4K;
-    } else {
-        m_quality = RenderQuality::Medium;
-    }
+    void setOutputPath(const std::filesystem::path& path);
+    const std::filesystem::path& getOutputPath() const;
 
-    applyQualityPreset();
+    bool startRender();
+    bool startRender(const std::filesystem::path& outputPath);
+    void captureFrame(const uint8_t* rgbaData, size_t width, size_t height);
+    void captureCurrentFrameIfRendering();
+    bool stopRender();
 
-    auto savedPath = mod->getSavedValue<std::string>("render-output-path", "");
-    if (!savedPath.empty()) {
-        m_outputPath = std::filesystem::path(savedPath);
-    } else if (m_outputPath.empty()) {
-        m_outputPath = mod->getSaveDir() / "rendered_run.mp4";
-    }
-}
+    bool isRendering() const;
+    size_t getEncodedFrameCount() const;
+    std::string getStatusText() const;
 
-void RenderManager::saveSettings() const {
-    auto mod = Mod::get();
-    if (!mod) {
-        return;
-    }
+private:
+    RenderManager() = default;
 
-    const char* qStr = "Medium";
-    switch (m_quality) {
-        case RenderQuality::Low: qStr = "Low"; break;
-        case RenderQuality::Medium: qStr = "Medium"; break;
-        case RenderQuality::High: qStr = "High"; break;
-        case RenderQuality::Ultra4K: qStr = "Ultra4K"; break;
-    }
+    void applyQualityPreset();
 
-    mod->setSavedValue<std::string>("render-quality", qStr);
-    mod->setSavedValue<std::string>("render-output-path", m_outputPath.string());
-}
-
-void RenderManager::setQuality(RenderQuality quality) {
-    m_quality = quality;
-    applyQualityPreset();
-    saveSettings();
-}
-
-RenderQuality RenderManager::getQuality() const {
-    return m_quality;
-}
-
-void RenderManager::setOutputPath(const std::filesystem::path& path) {
-    if (!path.empty()) {
-        m_outputPath = path;
-        saveSettings();
-    }
-}
-
-const std::filesystem::path& RenderManager::getOutputPath() const {
-    return m_outputPath;
-}
-
-bool RenderManager::startRender() {
-    return startRender(m_outputPath);
-}
-
-bool RenderManager::startRender(const std::filesystem::path& outputPath) {
-    if (m_rendering) {
-        return false;
-    }
-
-    if (!outputPath.empty()) {
-        m_outputPath = outputPath;
-    }
-
-    applyQualityPreset();
-    m_encodedFrames = 0;
-    const size_t expectedBytes =
-        static_cast<size_t>(m_preset.width) *
-        static_cast<size_t>(m_preset.height) * 4u;
-    m_frameBuffer.assign(expectedBytes, 0);
-    m_rendering = true;
-
-    log::info(
-        "Render started -> {} ({}x{} @ {} FPS, {} kbps)",
-        m_outputPath.string(),
-        m_preset.width,
-        m_preset.height,
-        m_preset.fps,
-        m_preset.bitrateKbps
-    );
-    return true;
-}
-
-void RenderManager::captureFrame(const uint8_t* rgbaData, size_t width, size_t height) {
-    if (!m_rendering || !rgbaData || width == 0 || height == 0) {
-        return;
-    }
-
-    const size_t bytes = width * height * 4u;
-    if (bytes <= m_frameBuffer.size()) {
-        std::copy_n(rgbaData, bytes, m_frameBuffer.begin());
-    }
-    ++m_encodedFrames;
-}
-
-bool RenderManager::stopRender() {
-    if (!m_rendering) {
-        return false;
-    }
-
-    m_rendering = false;
-
-    std::filesystem::path infoPath = m_outputPath;
-    infoPath += ".render_info.txt";
-
-    std::ofstream out(infoPath, std::ios::out | std::ios::trunc);
-    if (out.is_open()) {
-        out << "Output: " << m_outputPath.string() << "\n"
-            << "Preset: " << m_preset.label << " (" << m_preset.width << "x" << m_preset.height << ")\n"
-            << "FPS: " << m_preset.fps << "\n"
-            << "Bitrate (kbps): " << m_preset.bitrateKbps << "\n"
-            << "Frames: " << m_encodedFrames << "\n";
-    }
-
-    log::info("Render stopped ({} frames). Saved summary to {}", m_encodedFrames, infoPath.string());
-    return true;
-}
-
-bool RenderManager::isRendering() const {
-    return m_rendering;
-}
-
-size_t RenderManager::getEncodedFrameCount() const {
-    return m_encodedFrames;
-}
-
-std::string RenderManager::getStatusText() const {
-    if (m_rendering) {
-        return "Rendering";
-    }
-    return "Idle";
-}
+    RenderQuality m_quality = RenderQuality::Medium;
+    RenderPreset m_preset = getRenderPreset(RenderQuality::Medium);
+    std::filesystem::path m_outputPath = "rendered_run.mp4";
+    bool m_rendering = false;
+    size_t m_encodedFrames = 0;
+    std::vector<uint8_t> m_frameBuffer{};
+};
 
 } // namespace gdmod
