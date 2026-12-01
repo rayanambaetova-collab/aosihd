@@ -22,7 +22,7 @@ struct KeyboardHook : Modify<KeyboardHook, CCKeyboardDispatcher> {
             gdmod::ModMenu::toggleMenu();
             return true;
         }
-        return CCKeyboardDispatcher::dispatchKeyboardMSG(key, down, isRepeat);
+        return CCKeyboardDispatcher::dispatchKeyboardMSG(key, down, isRepeat, 0.0);
     }
 };
 
@@ -54,7 +54,7 @@ struct GameLayerHook : Modify<GameLayerHook, GJBaseGameLayer> {
 
 struct PlayLayerHook : Modify<PlayLayerHook, PlayLayer> {
     bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
-        if (!PlayLayer::init(level, useReplay, dontCreateObjects)) {
+        if (!PlayLayer::init(level, dontCreateObjects)) {
             return false;
         }
 
