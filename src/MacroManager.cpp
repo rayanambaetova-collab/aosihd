@@ -194,8 +194,8 @@ void MacroManager::onSimulationTick(GJBaseGameLayer* gameLayer, uint64_t tick) {
         frame.tick = relativeTick;
         frame.x = static_cast<double>(pos.x);
         frame.y = static_cast<double>(pos.y);
-frame.holdingP1 = m_holdingP1;
-frame.holdingP2 = gameLayer->m_player2 ? m_holdingP2 : false;
+frame.holdingP1 = false;
+frame.holdingP2 = false;
         m_activeMacro.frames.push_back(frame);
     } else if (m_state == MacroState::Playing) {
         if (m_activeMacro.frames.empty() || m_playbackCursor >= m_activeMacro.frames.size()) {
